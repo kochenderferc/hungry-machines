@@ -4,3 +4,4 @@ pomdp-py==1.3.5.1
 numpy==2.4.4
 matplotlib==3.10.8
 scipy==1.17.1
+pandas>=2.2
