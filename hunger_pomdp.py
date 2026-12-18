@@ -164,10 +164,23 @@ class RewardModel(pomdp_py.RewardModel):
     unreliable" from "overeats because undereating is penalized harder".
     """
 
-    # spec table: undershooting (-2) is twice as costly as overshooting (-1)
+    # Original spec table. NOTE: this is not only "asymmetric". Its zero-cost
+    # zone is Neutral AND Full, and both sides then cost 1 per level, so
+    # compared with SYMMETRIC it moves the target up a level as well as
+    # changing the costs. Kept so the poster results can be reproduced.
     ASYMMETRIC = {0: -2.0, 1: -1.0, 2: 0.0, 3: 0.0, 4: -1.0}
     # true mirror image: no directional incentive either way
     SYMMETRIC = {0: -2.0, 1: -1.0, 2: 0.0, 3: -1.0, 4: -2.0}
+    # Same target as SYMMETRIC (Neutral only); fullness costs half as much as
+    # hunger per level. Use this to isolate cost asymmetry from target shift.
+    MATCHED_ASYMMETRIC = {0: -2.0, 1: -1.0, 2: 0.0, 3: -0.5, 4: -1.0}
+
+    @staticmethod
+    def cost_table(ratio):
+        """Target = Neutral; hunger costs `ratio` times fullness per level.
+        ratio=1 gives SYMMETRIC, ratio=2 gives MATCHED_ASYMMETRIC."""
+        return {i: -float(2 - i) if i < 2 else -float(i - 2) / ratio
+                for i in range(N)}
 
     EAT_COST = -0.5
 

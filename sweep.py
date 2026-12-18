@@ -28,8 +28,9 @@ from simulate import run_episode, summarize, BURN_IN
 
 ACCURACIES = [0.95, 0.80, 0.60, 0.45]
 REGIMES = {
-    "asymmetric": RewardModel.ASYMMETRIC,
+    "asymmetric": RewardModel.ASYMMETRIC,          # original spec (target shift + asymmetry)
     "symmetric": RewardModel.SYMMETRIC,
+    "matched_asymmetric": RewardModel.MATCHED_ASYMMETRIC,  # same target, fullness half cost
 }
 N_SEEDS = 30
 STEPS = 100
@@ -40,7 +41,8 @@ METRICS = ["eat_rate", "gap_sd", "mean_gap", "mean_trigger",
            "mean_reward", "mean_entropy"]
 
 
-def run_sweep(path="sweep_results.csv", only_regime=None, append=False):
+def run_sweep(path="sweep_results.csv", only_regime=None, append=False,
+              num_sims=NUM_SIMS):
     rows = []
     regimes = ({only_regime: REGIMES[only_regime]} if only_regime else REGIMES)
     total = len(regimes) * len(ACCURACIES) * N_SEEDS
@@ -50,7 +52,7 @@ def run_sweep(path="sweep_results.csv", only_regime=None, append=False):
         for acc in ACCURACIES:
             for seed in range(N_SEEDS):
                 log = run_episode(accuracy=acc, steps=STEPS, seed=seed,
-                                  num_sims=NUM_SIMS, discomfort=table)
+                                  num_sims=num_sims, discomfort=table)
                 s = summarize(log, f"{regime}/{acc}")
                 row = {"regime": regime, "accuracy": acc, "seed": seed}
                 row.update({m: float(s[m]) for m in METRICS})
@@ -86,7 +88,7 @@ def load_rows(path="sweep_results.csv"):
 def aggregate(rows):
     """mean and standard error per (regime, accuracy) cell."""
     agg = {}
-    for regime in REGIMES:
+    for regime in [r for r in REGIMES if any(x["regime"] == r for x in rows)]:
         for acc in ACCURACIES:
             cell = [r for r in rows
                     if r["regime"] == regime and r["accuracy"] == acc]
@@ -107,14 +109,15 @@ def plot_sweep(agg, path="noise_sweep.png"):
         ("pct_starving", "Time spent Starving", "fraction of steps"),
         ("mean_reward", "Regulation quality", "mean reward/step"),
     ]
-    colors = {"asymmetric": "tab:red", "symmetric": "tab:blue"}
-    markers = {"asymmetric": "o", "symmetric": "s"}
+    colors = {"asymmetric": "tab:red", "symmetric": "tab:blue",
+              "matched_asymmetric": "tab:orange"}
+    markers = {"asymmetric": "o", "symmetric": "s", "matched_asymmetric": "^"}
 
     fig, axes = plt.subplots(2, 3, figsize=(14, 7.5))
     x = np.array(ACCURACIES)
 
     for ax, (metric, title, ylab) in zip(axes.ravel(), panels):
-        for regime in REGIMES:
+        for regime in sorted({k[0] for k in agg}):
             mu = np.array([agg[(regime, a)][metric][0] for a in ACCURACIES])
             se = np.array([agg[(regime, a)][metric][1] for a in ACCURACIES])
             ax.errorbar(x, mu, yerr=se, marker=markers[regime], capsize=3,
@@ -143,7 +146,7 @@ def print_table(agg):
           ["eat_rate", "gap_sd", "mean_trigger", "pct_very_full", "mean_reward"])
     print("\n" + hdr)
     print("-" * len(hdr))
-    for regime in REGIMES:
+    for regime in sorted({k[0] for k in agg}):
         for acc in ACCURACIES:
             c = agg[(regime, acc)]
             line = f"{regime:<11}{acc:>6.2f}"
@@ -155,13 +158,22 @@ def print_table(agg):
 
 
 if __name__ == "__main__":
-    import sys
-    if len(sys.argv) > 1 and sys.argv[1] in REGIMES:
-        run_sweep(only_regime=sys.argv[1], append=(sys.argv[1] != "asymmetric"))
-        print("chunk done:", sys.argv[1])
-        sys.exit(0)
-    rows = load_rows()
-    agg = aggregate(rows)
-    print_table(agg)
-    plot_sweep(agg)
-    print("wrote sweep_results.csv and noise_sweep.png")
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+    ap.add_argument("regime", nargs="?", choices=list(REGIMES),
+                    help="run one arm; omit to aggregate and plot")
+    ap.add_argument("--sims", type=int, default=NUM_SIMS,
+                    help="POUCT simulations per decision (default %(default)s)")
+    ap.add_argument("--out", default="sweep_results.csv")
+    ap.add_argument("--append", action="store_true",
+                    help="append to --out instead of overwriting it")
+    a = ap.parse_args()
+    if a.regime:
+        run_sweep(a.out, only_regime=a.regime, append=a.append, num_sims=a.sims)
+        print("chunk done:", a.regime)
+    else:
+        rows = load_rows(a.out)
+        agg = aggregate(rows)
+        print_table(agg)
+        plot_sweep(agg)
+        print("wrote noise_sweep.png from", a.out)
